@@ -33,8 +33,6 @@ def main(args=None):
     """Execute main package command line functionality."""
     args = parse_args()
 
-    tracer = ProcessTracer()
-
     # Logging
     if args.verbose < 3:
         logging_format = '%(levelname)s - %(message)s'
@@ -47,13 +45,31 @@ def main(args=None):
         logging.getLogger('PIL').propagate = False
         logging.getLogger('cartuli.processing').propagate = False
 
-    if args.trace_output:
-        processing_logger = logging.getLogger('cartuli.processing')
-        processing_logger.setLevel(logging.DEBUG)
-        processing_handler = ImageHandler(tracer.remote_tracer)
-        processing_handler.setLevel(logging.DEBUG)
-        processing_logger.addHandler(processing_handler)
+    if not args.trace_output:
+        _create_sheets(args)
+        return 0
 
+    tracer = ProcessTracer()
+    processing_logger = logging.getLogger('cartuli.processing')
+    previous_level = processing_logger.level
+    processing_handler = ImageHandler(tracer.remote_tracer)
+    processing_handler.setLevel(logging.DEBUG)
+    processing_logger.setLevel(logging.DEBUG)
+    processing_logger.addHandler(processing_handler)
+    try:
+        _create_sheets(args)
+    finally:
+        processing_logger.removeHandler(processing_handler)
+        processing_logger.setLevel(previous_level)
+        # Drain pending records before deciding whether there is output.
+        tracer.wait_and_stop()
+
+    if tracer:
+        trace_output(tracer, args.trace_output)
+    return 0
+
+
+def _create_sheets(args):
     # Definition paths are relative to definition file
     logger = logging.getLogger('cartuli')
     definition_dir = Path(args.definition_file)
@@ -75,13 +91,6 @@ def main(args=None):
         sheet_file = sheet_dir / f"{'_'.join(deck_names)}.pdf"
         logger.debug(f'Creating sheet {sheet_file}')
         sheet_pdf_output(sheet, sheet_file)
-
-    if tracer:
-        trace_output(tracer, args.trace_output)
-
-    tracer.wait_and_stop()
-
-    return 0
 
 
 if __name__ == "__main__":
